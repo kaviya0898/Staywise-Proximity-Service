@@ -1,6 +1,7 @@
 package com.staywise.proximity_service.service;
 
 import ch.hsr.geohash.GeoHash;
+import com.staywise.common.dto.dto.AddressLocationDto;
 import com.staywise.proximity_service.client.GooglePlacesClient;
 import com.staywise.proximity_service.dto.AmenityDto;
 import com.staywise.proximity_service.dto.GooglePlacesRequest;
@@ -16,8 +17,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
-import com.staywise.common.dto.PropertyEventDto;
+import com.staywise.common.dto.dto.PropertyEventDto;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -28,8 +30,9 @@ import java.util.concurrent.ExecutorService;
 
 @Service
 @RequiredArgsConstructor
-@Primary
+@Order(1)
 @Slf4j
+
 public class GooglePlacesProvider implements AmenityProvider{
 
     private final AmenityCategoriesRepository amenityCategoriesRepository;
@@ -53,6 +56,11 @@ public class GooglePlacesProvider implements AmenityProvider{
      return parallelAmenities(propertyEventDto.latitude(),propertyEventDto.longitude(),propertyEventDto.propertyId(),radiusInMeters);
 
 
+    }
+
+    @Override
+    public List<AmenityDto> fetchPlaces(AddressLocationDto addressLocationDto, int radiusInMeter) {
+        return List.of();
     }
 
     private List<AmenityDto> parallelAmenities(double latitude, double longitude,Long propertyId, int radiusMeters) {

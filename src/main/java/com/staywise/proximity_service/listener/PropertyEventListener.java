@@ -1,6 +1,6 @@
 package com.staywise.proximity_service.listener;
 
-import com.staywise.common.dto.PropertyEventDto;
+import com.staywise.common.dto.dto.PropertyEventDto;
 import com.staywise.proximity_service.service.AmenityProvider;
 import com.staywise.proximity_service.service.AmenityService;
 import lombok.RequiredArgsConstructor;
