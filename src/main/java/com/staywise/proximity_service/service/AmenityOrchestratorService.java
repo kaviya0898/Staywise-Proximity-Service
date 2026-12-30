@@ -90,50 +90,14 @@ public class AmenityOrchestratorService {
             // marked fetched, causing permanent cache hits with zero results.
             redisAmenityStorageService.storeAmenities((List<AmenityDto>) fetched);
 
-            // Mark only those coverage cells that actually have amenities stored.
-            // We determine this by checking which cells intersect the property's
-            // 3km search circle — the same logic used to select required cells.
-            // For the MVP we conservatively mark all coverage cells as fetched only
-            // when the stored count is > 0; if storage returned 0 amenities we leave
-            // the cells unfetched so the next request will retry.
-            // Mark only those coverage cells that actually have stored amenities.
-            // We check each cell by converting the amenity's coordinates to an H3
-            // address at the configured resolution and comparing to the cell ID.
-            // This prevents a false cache hit where a cell is marked fetched even
-            // though no amenity within its hexagon was persisted — the next request
-            // would otherwise skip a needed provider call.
-            List<String> cellsToMark = new ArrayList<>();
-            List<AmenityDto> validAmenities = new ArrayList<>();
-            for (AmenityDto a : (List<AmenityDto>) fetched) {
-                if (a.latitude() != null && a.longitude() != null) {
-                    validAmenities.add(a);
-                }
-            }
-
-            for (String cell : coverageCells) {
-                // Check each coverage cell by converting each stored amenity's coords
-                // to an H3 address and comparing to the cell ID.  This is the precise
-                // test: an amenity "belongs" to a cell if its H3 address at the config
-                // resolution matches the cell ID.
-                boolean cellHasAmenity = false;
-                for (AmenityDto a : validAmenities) {
-                    String aAddr = redisAmenityStorageService.getH3Cell(a.latitude(), a.longitude());
-                    if (aAddr.equals(cell)) {
-                        cellHasAmenity = true;
-                        break;
-                    }
-                }
-                if (cellHasAmenity) cellsToMark.add(cell);
-            }
-
-            if (!cellsToMark.isEmpty()) {
-                redisAmenityStorageService.markCellsFetched(cellsToMark);
-                log.info("Marked {} of {} coverage cells as fetched (verified by stored amenity H3 addresses)",
-                        cellsToMark.size(), coverageCells.size());
-            } else {
-                log.info("Did NOT mark any coverage cells as fetched — no stored amenities "
-                        + "fall within any coverage cell hexagons, next request will retry provider");
-            }
+            // After successful provider fetch and Redis storage, mark ALL coverage cells
+            // as fetched — including cells with zero amenities. The provider has already
+            // fetched data for the entire requested coverage area, so all cells should
+            // be treated as successfully covered. This prevents permanent cache misses
+            // on subsequent requests for cells that legitimately contain zero amenities.
+            redisAmenityStorageService.markCellsFetched(coverageCells);
+            log.info("Marked all {} coverage cells as fetched (including cells with 0 amenities)",
+                    coverageCells.size());
         } else {
             log.info("CACHE HIT for all {} coverage cells", coverageCells.size());
         }

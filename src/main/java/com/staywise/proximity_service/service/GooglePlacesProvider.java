@@ -26,6 +26,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 
@@ -49,7 +50,8 @@ public class GooglePlacesProvider implements AmenityProvider{
     // placeId is needed to derive a stable numeric id for Redis storage
     // (the raw place_id is a base64 string, but storeAmenities/findByRadius
     // require a Long member key — see toStorableId()).
-    private static final String FIELD_MASK = "places.displayName,places.location,places.placeId";
+    // Note: Google Places API (New) uses 'places.id' not 'places.placeId'
+    private static final String FIELD_MASK = "places.displayName,places.location,places.id,places.rating";
 
     long start = System.nanoTime();
     @Override
@@ -59,10 +61,6 @@ public class GooglePlacesProvider implements AmenityProvider{
                              .toBase32();
         log.info("Property Geohash: {}", propertyGeohash);
         List<AmenityDto> amenities = parallelAmenities(propertyEventDto.latitude(),propertyEventDto.longitude(),propertyEventDto.propertyId(),radiusInMeters);
-        // Store fetched amenities to Redis so they are available for radius search without re-hitting Google Places API.
-        // This is essential for Google provider to persist results (unlike OSM which auto-stores).
-        // Without an explicit store call, a Google-won fetch would leave Redis empty while cells stay marked fetched,
-        // causing permanent cache hits with zero results.
         redisAmenityStorageService.storeAmenities(amenities);
         log.info("Stored {} Google Place amenities to Redis for property {}", amenities.size(), propertyEventDto.propertyId());
         return amenities;
@@ -81,21 +79,36 @@ public class GooglePlacesProvider implements AmenityProvider{
         List<AmenityCategories> amenityCategoriesList=amenityCategoriesRepository.findAll();
         log.info("Categories fetched: {}", amenityCategoriesList.size());
 
-        List<CompletableFuture<List<AmenityDto>>> futures=amenityCategoriesList.stream()
-                .map(category->CompletableFuture.supplyAsync(()->fetchCategory(category.getGooglePlaceType(), latitude,longitude,radiusMeters),placesExecutor)
-                ).toList();
 
-        List<AmenityDto> amenities =
-                futures.stream()
-                        .map(future ->
-                                future.exceptionally(ex -> {
-                                    log.error("Category failed", ex);
-                                    return List.<AmenityDto>of();
-                                })
-                        )
-                        .map(CompletableFuture::join)
-                        .flatMap(List::stream)
+        List<CompletableFuture<List<AmenityDto>>> futures =
+                amenityCategoriesList.stream()
+                        .map(category -> {
+                            String googlePlaceType = category.getGooglePlaceType();
+
+                            return CompletableFuture.supplyAsync(
+                                    () -> fetchCategory(
+                                            googlePlaceType,
+                                            latitude,
+                                            longitude,
+                                            radiusMeters
+                                    ),
+                                    placesExecutor
+                            ).exceptionally(ex -> {
+                                log.error(
+                                        "Category failed for google type: {}",
+                                        googlePlaceType,
+                                        ex
+                                );
+                                return List.of();
+                            });
+                        })
                         .toList();
+
+        List<AmenityDto> amenities = futures.stream()
+                .map(CompletableFuture::join)
+                .flatMap(List::stream)
+                .toList();
+
         long latency = (System.nanoTime() - totalStart) / 1_000_000;
         log.info("Parallel Google Places latency: {} ms", latency);
 
@@ -103,7 +116,33 @@ public class GooglePlacesProvider implements AmenityProvider{
 
     }
 
+    /**
+     * Known Google Place types mapped from our amenity_categories database migration (V5).
+     * These are the types our DB category names map to via the CASE statement in V5__update_google_place_type.sql.
+     * Only these types should be used for Google Nearby Search requests from our system.
+     * Types not in this set will still be attempted (Google may accept or reject), but we do NOT silently
+     * replace them with point_of_interest as that masks the issue and returns wrong amenity categories.
+     */
+    private static final Set<String> DB_MAPPED_GOOGLE_PLACE_TYPES = Set.of(
+            "atm", "bank", "bus_stop", "university", "gym", "hospital",
+            "subway_station", "park", "pharmacy", "train_station",
+            "restaurant", "school", "shopping_mall", "supermarket"
+    );
+
     private List<AmenityDto> fetchCategory(String categoryName, double latitude, double longitude, int radiusMeters) {
+
+        // Normalize the place type from our DB category name
+        String normalizedType = (categoryName == null ? "" : categoryName).toLowerCase().trim();
+
+        // Check if this is a type we explicitly map from our DB migration V5.
+        // If not, log a warning but still attempt the API call - do NOT silently replace with point_of_interest
+        // as that would return wrong amenity categories (e.g. point_of_interest returns generic places,
+
+        if (!DB_MAPPED_GOOGLE_PLACE_TYPES.contains(normalizedType)) {
+            log.warn("Google Place type '{}' is not in our mapped types from DB migration V5; " +
+                    "attempting API call with this type. If Google rejects it (400), the per-category " +
+                    "exception handler will catch the failure without affecting other categories.", normalizedType);
+        }
 
         GooglePlacesRequest request =
                 new GooglePlacesRequest(
@@ -116,7 +155,7 @@ public class GooglePlacesProvider implements AmenityProvider{
                                         radiusMeters
                                 )
                         ),
-                        List.of(categoryName),
+                        List.of(normalizedType),
                         5
                 );
 
@@ -133,7 +172,7 @@ public class GooglePlacesProvider implements AmenityProvider{
                         place.displayName().text(),
                         place.location().latitude(),
                         place.location().longitude(),
-                        toStorableId(place.placeId())
+                        toStorableId(place.id())
                 ))
                 .toList();
 

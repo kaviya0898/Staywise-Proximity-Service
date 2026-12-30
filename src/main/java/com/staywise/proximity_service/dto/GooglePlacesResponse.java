@@ -8,7 +8,7 @@ public record GooglePlacesResponse(
     public record GooglePlace(
             DisplayName displayName,
             Location location,
-            String placeId
+            String id
     ) {}
 
     public record DisplayName(
