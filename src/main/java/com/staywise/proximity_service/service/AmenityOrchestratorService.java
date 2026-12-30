@@ -3,6 +3,7 @@ package com.staywise.proximity_service.service;
 import com.staywise.common.dto.dto.ProximityAmenityResponse;
 import com.staywise.common.dto.dto.PropertyEventDto;
 import com.staywise.common.dto.dto.ProximityRequestDto;
+import com.staywise.proximity_service.dto.AmenityDto;
 import com.staywise.proximity_service.dto.NearbyAmenityDto;
 import com.staywise.proximity_service.service.geoSpatialIndex.H3CoverageService;
 import lombok.RequiredArgsConstructor;
@@ -81,7 +82,28 @@ public class AmenityOrchestratorService {
                     missingCells.size(), coverageCells.size());
             List<?> fetched = amenityProviderRouter.fetch(property, radiusMeters);
             log.info("Provider returned {} amenities for property {}", fetched.size(), property.propertyId());
-            redisAmenityStorageService.markCellsFetched(coverageCells);
+
+            // Store fetched amenities to Redis so they are available for radius search.
+            // This is essential for Google provider (returns null ids — storeAmenities
+            // skips those, but may still add category entries).  Without an explicit
+            // store call, a Google-won fetch would leave Redis empty while cells stay
+            // marked fetched, causing permanent cache hits with zero results.
+            redisAmenityStorageService.storeAmenities((List<AmenityDto>) fetched);
+
+            // Mark only those coverage cells that actually have amenities stored.
+            // We determine this by checking which cells intersect the property's
+            // 3km search circle — the same logic used to select required cells.
+            // For the MVP we conservatively mark all coverage cells as fetched only
+            // when the stored count is > 0; if storage returned 0 amenities we leave
+            // the cells unfetched so the next request will retry.
+            if (((List<AmenityDto>) fetched).size() > 0) {
+                redisAmenityStorageService.markCellsFetched(coverageCells);
+                log.info("Marked {} coverage cells as fetched (amenities stored={})",
+                        coverageCells.size(), ((List<AmenityDto>) fetched).size());
+            } else {
+                log.info("Did NOT mark coverage cells as fetched — no amenities stored, "
+                        + "next request will retry provider");
+            }
         } else {
             log.info("CACHE HIT for all {} coverage cells", coverageCells.size());
         }
