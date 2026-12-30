@@ -1,6 +1,7 @@
 package com.staywise.proximity_service.config;
 
 
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
@@ -35,10 +36,25 @@ public class RedisConfig {
 
         template.setConnectionFactory(connectionFactory);
         template.setKeySerializer(new StringRedisSerializer());
-        template.setValueSerializer(RedisSerializer.json());
+        template.setValueSerializer(new StringRedisSerializer());
         template.setHashKeySerializer(new StringRedisSerializer());
-        template.setHashValueSerializer(RedisSerializer.json());
+        template.setHashValueSerializer(new StringRedisSerializer());
 
         return template;
+    }
+
+    @Bean
+    public ApplicationRunner redisVersionCheck(
+            RedisConnectionFactory connectionFactory) {
+
+        return args -> {
+            var info = connectionFactory
+                    .getConnection()
+                    .serverCommands()
+                    .info("server");
+
+            System.out.println("CONNECTED REDIS VERSION: "
+                    + info.getProperty("redis_version"));
+        };
     }
 }

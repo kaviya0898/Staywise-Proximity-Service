@@ -30,7 +30,7 @@ import java.util.concurrent.ExecutorService;
 
 @Service
 @RequiredArgsConstructor
-@Order(1)
+@Order(2)
 @Slf4j
 
 public class GooglePlacesProvider implements AmenityProvider{
@@ -120,7 +120,8 @@ public class GooglePlacesProvider implements AmenityProvider{
                         categoryName.toUpperCase(),
                         place.displayName().text(),
                         place.location().latitude(),
-                        place.location().longitude()
+                        place.location().longitude(),
+                        null
                 ))
                 .toList();
 

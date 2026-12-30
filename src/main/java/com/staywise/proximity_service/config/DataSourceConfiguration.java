@@ -22,7 +22,7 @@ public class DataSourceConfiguration {
     String password;
 
     @Bean
-    @Profile("prod")
+    @Profile("dev")
     public DataSource devDataSource()
     {
         HikariDataSource dataSource=new HikariDataSource();
