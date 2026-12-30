@@ -27,14 +27,7 @@ public class AmenitiesFetchController {
     public ResponseEntity<List<ProximityAmenityResponse>> getAmenitiesDetails(@RequestBody ProximityRequestDto requestDto)
     {
         log.info("Property-based amenities fetch request -> {}", requestDto);
-        List<ProximityAmenityResponse> response =
-                amenityOrchestratorService.getAmenities(requestDto);
+        List<ProximityAmenityResponse> response = amenityOrchestratorService.getAmenities(requestDto);
         return ResponseEntity.ok(response);
-    }
-
-    @PostMapping("/amenities-fetch/address")
-    public ResponseEntity<List<ProximityAmenityResponse>> getAmenitiesByAddress(@RequestBody ProximityAddressRequestDTo requestDto)
-    {
-        return ResponseEntity.ok(List.of());
     }
 }

@@ -21,7 +21,7 @@ import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
-@Order(1)
+@Order(2)
 @Slf4j
 public class OsmPlacesProvider implements AmenityProvider {
 
@@ -204,7 +204,10 @@ public class OsmPlacesProvider implements AmenityProvider {
             return "";
         }
 
-        return "[out:json][timeout:25];\n"
+        // 10s instead of 25s: a slow Overpass round-trip should fail fast and let
+        // the AmenityProviderRouter fall through to the next provider instead of
+        // stalling the whole request.
+        return "[out:json][timeout:10];\n"
                 + "(\n"
                 + selectors
                 + ");\n"
